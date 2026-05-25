@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>鸟群集群行为模拟</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+        }
+
+        h1 {
+            color: #e94560;
+            margin-bottom: 20px;
+            text-shadow: 0 0 20px rgba(233, 69, 96, 0.5);
+        }
+
+        .container {
+            display: flex;
+            gap: 20px;
+            width: 100%;
+            max-width: 1400px;
+        }
+
+        .canvas-container {
+            flex: 1;
+            position: relative;
+        }
+
+        #canvas {
+            background: linear-gradient(180deg, #0f3460 0%, #1a1a2e 100%);
+            border: 3px solid #e94560;
+            border-radius: 10px;
+            box-shadow: 0 0 30px rgba(233, 69, 96, 0.3);
+        }
+
+        .panel {
+            width: 300px;
+            background: rgba(26, 26, 46, 0.9);
+            border: 2px solid #e94560;
+            border-radius: 10px;
+            padding: 20px;
+            color: #fff;
+        }
+
+        .panel h2 {
+            color: #e94560;
+            margin-bottom: 15px;
+            font-size: 1.2em;
+            border-bottom: 1px solid #e94560;
+            padding-bottom: 10px;
+        }
+
+        .control-group {
+            margin-bottom: 20px;
+        }
+
+        .control-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-size: 0.9em;
+            color: #ccc;
+        }
+
+        .control-group input[type="range"] {
+            width: 100%;
+            height: 8px;
+            background: #0f3460;
+            border-radius: 4px;
+            outline: none;
+            -webkit-appearance: none;
+        }
+
+        .control-group input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 20px;
+            height: 20px;
+            background: #e94560;
+            border-radius: 50%;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+
+        .control-group input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+
+        .value-display {
+            text-align: right;
+            color: #e94560;
+            font-weight: bold;
+            margin-top: 5px;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .btn {
+            flex: 1;
+            padding: 10px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.3s;
+        }
+
+        .btn-obstacle {
+            background: #4ecca3;
+            color: #1a1a2e;
+        }
+
+        .btn-obstacle:hover, .btn-obstacle.active {
+            background: #3db892;
+            box-shadow: 0 0 15px rgba(78, 204, 163, 0.5);
+        }
+
+        .btn-predator {
+            background: #e94560;
+            color: #fff;
+        }
+
+        .btn-predator:hover, .btn-predator.active {
+            background: #d63850;
+            box-shadow: 0 0 15px rgba(233, 69, 96, 0.5);
+        }
+
+        .btn-reset {
+            background: #533483;
+            color: #fff;
+            width: 100%;
+            margin-bottom: 15px;
+        }
+
+        .btn-reset:hover {
+            background: #452a6e;
+        }
+
+        .btn-save {
+            background: #0f3460;
+            color: #fff;
+            width: 100%;
+            margin-bottom: 15px;
+        }
+
+        .btn-save:hover {
+            background: #0a2847;
+        }
+
+        .score-display {
+            background: rgba(233, 69, 96, 0.2);
+            border: 2px solid #e94560;
+            border-radius: 10px;
+            padding: 15px;
+            text-align: center;
+        }
+
+        .score-display .score-label {
+            font-size: 0.9em;
+            color: #ccc;
+            margin-bottom: 5px;
+        }
+
+        .score-display .score-value {
+            font-size: 2em;
+            color: #e94560;
+            font-weight: bold;
+        }
+
+        .stats {
+            margin-top: 15px;
+            font-size: 0.85em;
+            color: #aaa;
+        }
+
+        .stats div {
+            margin-bottom: 5px;
+        }
+
+        .hint {
+            margin-top: 15px;
+            padding: 10px;
+            background: rgba(78, 204, 163, 0.1);
+            border-radius: 5px;
+            font-size: 0.8em;
+            color: #4ecca3;
+        }
+
+        .mode-indicator {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            padding: 8px 15px;
+            background: rgba(0, 0, 0, 0.7);
+            border-radius: 5px;
+            color: #fff;
+            font-size: 0.9em;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+    <h1>🦅 鸟群集群行为模拟</h1>
+    
+    <div class="container">
+        <div class="canvas-container">
+            <div class="mode-indicator" id="modeIndicator">模式: 观察</div>
+            <canvas id="canvas" width="1000" height="700"></canvas>
+        </div>
+        
+        <div class="panel">
+            <h2>🎮 控制面板</h2>
+            
+            <div class="btn-group">
+                <button class="btn btn-obstacle" id="btnObstacle">放置障碍物</button>
+                <button class="btn btn-predator" id="btnPredator">放置捕食者</button>
+            </div>
+            
+            <button class="btn btn-reset" id="btnReset">🔄 重置鸟群</button>
+            <button class="btn btn-save" id="btnSave">💾 保存配置</button>
+            
+            <h2>⚙️ Boids 参数</h2>
+            
+            <div class="control-group">
+                <label>分离权重 (Separation)</label>
+                <input type="range" id="separation" min="0" max="5" step="0.1" value="1.5">
+                <div class="value-display" id="separationValue">1.5</div>
+            </div>
+            
+            <div class="control-group">
+                <label>对齐权重 (Alignment)</label>
+                <input type="range" id="alignment" min="0" max="5" step="0.1" value="1.0">
+                <div class="value-display" id="alignmentValue">1.0</div>
+            </div>
+            
+            <div class="control-group">
+                <label>凝聚权重 (Cohesion)</label>
+                <input type="range" id="cohesion" min="0" max="5" step="0.1" value="1.0">
+                <div class="value-display" id="cohesionValue">1.0</div>
+            </div>
+            
+            <div class="control-group">
+                <label>视野范围</label>
+                <input type="range" id="perception" min="20" max="150" step="5" value="70">
+                <div class="value-display" id="perceptionValue">70</div>
+            </div>
+            
+            <div class="control-group">
+                <label>最大速度</label>
+                <input type="range" id="maxSpeed" min="1" max="8" step="0.5" value="4">
+                <div class="value-display" id="maxSpeedValue">4</div>
+            </div>
+            
+            <h2>🏆 得分系统</h2>
+            <div class="score-display">
+                <div class="score-label">当前得分</div>
+                <div class="score-value" id="score">0</div>
+            </div>
+            
+            <div class="stats">
+                <div>🐦 鸟群数量: <span id="birdCount">50</span></div>
+                <div>🧱 障碍物: <span id="obstacleCount">0</span></div>
+                <div>🦅 捕食者: <span id="predatorCount">0</span></div>
+                <div>📊 群体凝聚度: <span id="cohesionScore">0%</span></div>
+            </div>
+            
+            <div class="hint">
+                💡 提示: 调节参数使鸟群保持良好的集群行为，同时避开障碍物和捕食者可获得高分！
+            </div>
+        </div>
+    </div>
+
+    <script src="boids-engine.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>

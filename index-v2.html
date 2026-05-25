@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>鸟群集群行为模拟 v2.0 - 空间哈希优化版</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: linear-gradient(135deg, #0c1929 0%, #1a3a5c 50%, #0f2847 100%);
+            min-height: 100vh;
+            color: #fff;
+            display: flex;
+        }
+        .sidebar {
+            width: 360px;
+            padding: 20px;
+            background: rgba(0, 20, 40, 0.85);
+            backdrop-filter: blur(10px);
+            border-right: 1px solid rgba(0, 150, 255, 0.2);
+            overflow-y: auto;
+            max-height: 100vh;
+        }
+        .main-content { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        h1 { font-size: 22px; margin-bottom: 10px; background: linear-gradient(90deg, #00d4ff, #7b2fff); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .version { font-size: 12px; color: #00d4ff; margin-bottom: 20px; display: block; }
+        .section { margin-bottom: 20px; }
+        .section-title { font-size: 14px; font-weight: 600; color: #00d4ff; margin-bottom: 10px; padding-bottom: 5px; border-bottom: 1px solid rgba(0, 212, 255, 0.3); }
+        .control-group { margin-bottom: 12px; }
+        label { display: block; font-size: 12px; color: #a0c4e8; margin-bottom: 4px; }
+        input[type="range"] { width: 100%; height: 6px; -webkit-appearance: none; background: rgba(0, 100, 150, 0.5); border-radius: 3px; outline: none; }
+        input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; background: #00d4ff; border-radius: 50%; cursor: pointer; }
+        .value-display { float: right; font-size: 11px; color: #00ff88; font-weight: bold; }
+        canvas { border-radius: 12px; box-shadow: 0 0 40px rgba(0, 150, 255, 0.3); background: #0a1628; }
+        .stats-panel { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 15px; width: 100%; max-width: 800px; }
+        .stat-card { background: rgba(0, 50, 100, 0.6); border: 1px solid rgba(0, 150, 255, 0.3); border-radius: 8px; padding: 12px; text-align: center; }
+        .stat-value { font-size: 24px; font-weight: bold; color: #00ff88; }
+        .stat-label { font-size: 11px; color: #88b8e0; margin-top: 4px; }
+        .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+        button { flex: 1; min-width: 80px; padding: 10px 16px; border: none; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.3s; }
+        .btn-primary { background: linear-gradient(135deg, #00d4ff, #0088ff); color: white; }
+        .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 5px 20px rgba(0, 150, 255, 0.4); }
+        .btn-secondary { background: rgba(100, 100, 120, 0.5); color: #fff; border: 1px solid rgba(255, 255, 255, 0.2); }
+        .btn-obstacle { background: linear-gradient(135deg, #ff6b6b, #ee5a24); color: white; }
+        .btn-predator { background: linear-gradient(135deg, #ff006e, #d90429); color: white; }
+        .toggle-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+        .toggle-switch { position: relative; width: 44px; height: 24px; }
+        .toggle-switch input { opacity: 0; width: 0; height: 0; }
+        .toggle-slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(100, 100, 120, 0.5); border-radius: 24px; transition: .3s; }
+        .toggle-slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: white; border-radius: 50%; transition: .3s; }
+        input:checked + .toggle-slider { background: linear-gradient(135deg, #00d4ff, #0088ff); }
+        input:checked + .toggle-slider:before { transform: translateX(20px); }
+        .mode-indicator { padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; text-align: center; margin-bottom: 10px; }
+        .mode-obstacle { background: rgba(255, 107, 107, 0.3); color: #ff8a8a; border: 1px solid rgba(255, 107, 107, 0.5); }
+        .mode-predator { background: rgba(255, 0, 110, 0.3); color: #ff6b9d; border: 1px solid rgba(255, 0, 110, 0.5); }
+        .mode-none { background: rgba(100, 100, 120, 0.2); color: #888; border: 1px solid rgba(100, 100, 120, 0.3); }
+        .perf-panel { background: rgba(0, 30, 60, 0.7); border-radius: 8px; padding: 12px; font-size: 11px; }
+        .perf-row { display: flex; justify-content: space-between; margin-bottom: 4px; }
+        .perf-good { color: #00ff88; }
+        .perf-warning { color: #ffaa00; }
+        .perf-danger { color: #ff4444; }
+        .groups-panel { background: rgba(0, 30, 60, 0.7); border-radius: 8px; padding: 12px; font-size: 11px; max-height: 150px; overflow-y: auto; }
+        .group-item { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+        .group-color { width: 12px; height: 12px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: rgba(0, 50, 100, 0.3); }
+        ::-webkit-scrollbar-thumb { background: rgba(0, 150, 255, 0.5); border-radius: 3px; }
+    </style>
+</head>
+<body>
+    <div class="sidebar">
+        <h1>🦅 鸟群集群模拟</h1>
+        <span class="version">v2.0 空间哈希优化版 | 群组追踪</span>
+        
+        <div class="section">
+            <div class="section-title">⚙️ 行为权重</div>
+            <div class="control-group">
+                <label>分离权重 <span class="value-display" id="sep-value">1.5</span></label>
+                <input type="range" id="separation" min="0" max="5" step="0.1" value="1.5">
+            </div>
+            <div class="control-group">
+                <label>对齐权重 <span class="value-display" id="ali-value">1.0</span></label>
+                <input type="range" id="alignment" min="0" max="5" step="0.1" value="1.0">
+            </div>
+            <div class="control-group">
+                <label>凝聚权重 <span class="value-display" id="coh-value">1.0</span></label>
+                <input type="range" id="cohesion" min="0" max="5" step="0.1" value="1.0">
+            </div>
+        </div>
+        
+        <div class="section">
+            <div class="section-title">🔧 全局参数</div>
+            <div class="control-group">
+                <label>视野范围 <span class="value-display" id="per-value">70</span></label>
+                <input type="range" id="perception" min="20" max="150" step="5" value="70">
+            </div>
+            <div class="control-group">
+                <label>最大速度 <span class="value-display" id="speed-value">4</span></label>
+                <input type="range" id="maxSpeed" min="1" max="8" step="0.5" value="4">
+            </div>
+            <div class="control-group">
+                <label>鸟群数量 <span class="value-display" id="boid-value">50</span></label>
+                <input type="range" id="boidCount" min="10" max="500" step="10" value="50">
+            </div>
+        </div>
+        
+        <div class="section">
+            <div class="section-title">🚀 性能优化</div>
+            <div class="toggle-row">
+                <span style="font-size: 12px;">空间哈希网格</span>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="spatialGrid" checked>
+                    <span class="toggle-slider"></span>
+                </label>
+            </div>
+            <div class="toggle-row">
+                <span style="font-size: 12px;">按群组着色</span>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="colorByGroup">
+                    <span class="toggle-slider"></span>
+                </label>
+            </div>
+        </div>
+        
+        <div class="section">
+            <div class="section-title">📊 实时性能</div>
+            <div class="perf-panel" id="perfPanel">
+                <div class="perf-row">
+                    <span>FPS:</span>
+                    <span id="fpsValue" class="perf-good">60</span>
+                </div>
+                <div class="perf-row">
+                    <span>每帧耗时:</span>
+                    <span id="frameTime">0.5ms</span>
+                </div>
+                <div class="perf-row">
+                    <span>网格单元:</span>
+                    <span id="gridCells">-</span>
+                </div>
+                <div class="perf-row">
+                    <span>邻域检查:</span>
+                    <span id="checkedCount">-</span>
+                </div>
+                <div class="perf-row">
+                    <span>复杂度:</span>
+                    <span id="complexity">O(n * k)</span>
+                </div>
+            </div>
+        </div>
+        
+        <div class="section">
+            <div class="section-title">👥 群组追踪</div>
+            <div class="toggle-row">
+                <span style="font-size: 12px;">启用群组追踪</span>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="groupTracking" checked>
+                    <span class="toggle-slider"></span>
+                </label>
+            </div>
+            <div class="groups-panel" id="groupsPanel">
+                <div style="text-align: center; color: #888;">等待数据...</div>
+            </div>
+        </div>
+        
+        <div class="section">
+            <div class="section-title">🎯 交互模式</div>
+            <div class="mode-indicator" id="modeIndicator">点击模式: 无</div>
+            <div class="btn-row">
+                <button class="btn-obstacle" id="btnObstacle">放置障碍物</button>
+                <button class="btn-predator" id="btnPredator">放置捕食者</button>
+            </div>
+            <div class="btn-row" style="margin-top: 8px;">
+                <button class="btn-secondary" id="btnReset">重置全部</button>
+                <button class="btn-secondary" id="btnSave">保存配置</button>
+            </div>
+        </div>
+    </div>
+    
+    <div class="main-content">
+        <div class="stats-panel">
+            <div class="stat-card">
+                <div class="stat-value" id="score">0</div>
+                <div class="stat-label">凝聚得分</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" id="boidCountDisplay">50</div>
+                <div class="stat-label">鸟群数量</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" id="obstacleCount">0</div>
+                <div class="stat-label">障碍物</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" id="groupCount">1</div>
+                <div class="stat-label">子群数量</div>
+            </div>
+        </div>
+        <canvas id="canvas" width="1000" height="700"></canvas>
+    </div>
+
+    <script src="boids-engine-v2.js"></script>
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        const engine = new BoidsEngineV2({
+            width: canvas.width,
+            height: canvas.height,
+            maxSpeed: 4,
+            perception: 70,
+            gridCellSize: 70
+        });
+        
+        let obstacles = [];
+        let predators = [];
+        let clickMode = null;
+        let colorByGroup = false;
+        let lastTime = performance.now();
+        let frameCount = 0;
+        let fps = 60;
+        
+        const groupColors = ['#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7', '#DDA0DD', '#98D8C8', '#F7DC6F', '#FF8C42', '#6C5CE7'];
+        
+        init();
+        
+        function init() {
+            engine.spawnBoids(50);
+            
+            document.getElementById('separation').addEventListener('input', updateWeights);
+            document.getElementById('alignment').addEventListener('input', updateWeights);
+            document.getElementById('cohesion').addEventListener('input', updateWeights);
+            document.getElementById('perception').addEventListener('input', updateParams);
+            document.getElementById('maxSpeed').addEventListener('input', updateParams);
+            document.getElementById('boidCount').addEventListener('input', updateBoidCount);
+            document.getElementById('spatialGrid').addEventListener('change', toggleSpatialGrid);
+            document.getElementById('colorByGroup').addEventListener('change', toggleColorByGroup);
+            document.getElementById('groupTracking').addEventListener('change', toggleGroupTracking);
+            
+            document.getElementById('btnObstacle').addEventListener('click', () => setMode('obstacle'));
+            document.getElementById('btnPredator').addEventListener('click', () => setMode('predator'));
+            document.getElementById('btnReset').addEventListener('click', resetAll);
+            document.getElementById('btnSave').addEventListener('click', saveConfig);
+            
+            canvas.addEventListener('click', handleCanvasClick);
+            
+            animate();
+        }
+        
+        function updateWeights() {
+            const sep = parseFloat(document.getElementById('separation').value);
+            const ali = parseFloat(document.getElementById('alignment').value);
+            const coh = parseFloat(document.getElementById('cohesion').value);
+            
+            document.getElementById('sep-value').textContent = sep.toFixed(1);
+            document.getElementById('ali-value').textContent = ali.toFixed(1);
+            document.getElementById('coh-value').textContent = coh.toFixed(1);
+            
+            engine.setBehaviorWeight('separation', sep);
+            engine.setBehaviorWeight('alignment', ali);
+            engine.setBehaviorWeight('cohesion', coh);
+        }
+        
+        function updateParams() {
+            const per = parseInt(document.getElementById('perception').value);
+            const speed = parseFloat(document.getElementById('maxSpeed').value);
+            
+            document.getElementById('per-value').textContent = per;
+            document.getElementById('speed-value').textContent = speed.toFixed(1);
+            
+            engine.setPerception(per);
+            engine.setMaxSpeed(speed);
+        }
+        
+        function updateBoidCount() {
+            const count = parseInt(document.getElementById('boidCount').value);
+            document.getElementById('boid-value').textContent = count;
+            document.getElementById('boidCountDisplay').textContent = count;
+            
+            engine.clearBoids();
+            engine.spawnBoids(count);
+            obstacles = [];
+            predators = [];
+        }
+        
+        function toggleSpatialGrid(e) {
+            engine.enableSpatialGrid = e.target.checked;
+        }
+        
+        function toggleColorByGroup(e) {
+            colorByGroup = e.target.checked;
+        }
+        
+        function toggleGroupTracking(e) {
+            engine.enableGroupTracking = e.target.checked;
+        }
+        
+        function setMode(mode) {
+            clickMode = clickMode === mode ? null : mode;
+            updateModeIndicator();
+        }
+        
+        function updateModeIndicator() {
+            const ind = document.getElementById('modeIndicator');
+            if (clickMode === 'obstacle') {
+                ind.className = 'mode-indicator mode-obstacle';
+                ind.textContent = '🔴 点击画布放置障碍物';
+            } else if (clickMode === 'predator') {
+                ind.className = 'mode-indicator mode-predator';
+                ind.textContent = '👾 点击画布放置捕食者';
+            } else {
+                ind.className = 'mode-indicator mode-none';
+                ind.textContent = '点击模式: 无';
+            }
+        }
+        
+        function handleCanvasClick(e) {
+            if (!clickMode) return;
+            
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            
+            if (clickMode === 'obstacle') {
+                obstacles.push({ pos: new Vector(x, y), radius: 25 });
+                engine.setObstacles(obstacles);
+                document.getElementById('obstacleCount').textContent = obstacles.length;
+            } else if (clickMode === 'predator') {
+                predators.push({ pos: new Vector(x, y), radius: 15 });
+                engine.setPredators(predators);
+            }
+        }
+        
+        function resetAll() {
+            engine.clearBoids();
+            engine.spawnBoids(50);
+            obstacles = [];
+            predators = [];
+            engine.setObstacles([]);
+            engine.setPredators([]);
+            
+            document.getElementById('boidCount').value = 50;
+            document.getElementById('boid-value').textContent = 50;
+            document.getElementById('boidCountDisplay').textContent = 50;
+            document.getElementById('obstacleCount').textContent = 0;
+        }
+        
+        function saveConfig() {
+            const config = engine.exportConfig();
+            config.obstacleCount = obstacles.length;
+            config.predatorCount = predators.length;
+            config.score = engine.calculateCohesionScore();
+            
+            localStorage.setItem('boidsConfig', JSON.stringify(config));
+            alert('✅ 配置已保存到本地存储!');
+        }
+        
+        function animate() {
+            engine.update();
+            
+            draw();
+            updateStats();
+            updatePerformance();
+            
+            requestAnimationFrame(animate);
+        }
+        
+        function draw() {
+            ctx.fillStyle = '#0a1628';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            for (const obs of obstacles) {
+                const g = ctx.createRadialGradient(obs.pos.x, obs.pos.y, 0, obs.pos.x, obs.pos.y, obs.radius);
+                g.addColorStop(0, 'rgba(100, 100, 120, 0.9)');
+                g.addColorStop(1, 'rgba(60, 60, 80, 0.6)');
+                ctx.fillStyle = g;
+                ctx.beginPath();
+                ctx.arc(obs.pos.x, obs.pos.y, obs.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(150, 150, 180, 0.5)';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+            
+            for (const pred of predators) {
+                ctx.fillStyle = 'rgba(255, 0, 110, 0.3)';
+                ctx.beginPath();
+                ctx.arc(pred.pos.x, pred.pos.y, 100, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#ff006e';
+                ctx.beginPath();
+                ctx.arc(pred.pos.x, pred.pos.y, 15, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 16px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('👾', pred.pos.x, pred.pos.y);
+            }
+            
+            engine.draw(ctx, true, colorByGroup);
+        }
+        
+        function updateStats() {
+            document.getElementById('score').textContent = engine.calculateCohesionScore();
+            document.getElementById('boidCountDisplay').textContent = engine.boids.length;
+            
+            const groups = engine.getGroups();
+            const groupCount = Object.keys(groups).length;
+            document.getElementById('groupCount').textContent = groupCount;
+            
+            const panel = document.getElementById('groupsPanel');
+            if (engine.enableGroupTracking && groupCount > 0) {
+                let html = '';
+                let i = 0;
+                for (const [groupId, members] of Object.entries(groups)) {
+                    const color = groupColors[i % groupColors.length];
+                    html += `
+                        <div class="group-item">
+                            <span><span class="group-color" style="background: ${color};"></span>群组 ${groupId}</span>
+                            <span>${members.length} 只</span>
+                        </div>
+                    `;
+                    i++;
+                }
+                panel.innerHTML = html;
+            } else {
+                panel.innerHTML = '<div style="text-align: center; color: #888;">群组追踪未启用</div>';
+            }
+        }
+        
+        function updatePerformance() {
+            frameCount++;
+            const now = performance.now();
+            
+            if (now - lastTime >= 500) {
+                fps = Math.round(frameCount * 1000 / (now - lastTime));
+                frameCount = 0;
+                lastTime = now;
+            }
+            
+            const perf = engine.getPerformanceStats();
+            const fpsEl = document.getElementById('fpsValue');
+            fpsEl.textContent = fps;
+            fpsEl.className = fps >= 50 ? 'perf-good' : fps >= 30 ? 'perf-warning' : 'perf-danger';
+            
+            document.getElementById('frameTime').textContent = perf.frameTime.toFixed(2) + 'ms';
+            document.getElementById('gridCells').textContent = engine.enableSpatialGrid ? perf.gridCells : '禁用';
+            document.getElementById('checkedCount').textContent = engine.enableSpatialGrid ? Math.round(perf.checkedCount) : 'O(n²)';
+            document.getElementById('complexity').textContent = engine.enableSpatialGrid ? 'O(n * k)' : 'O(n²)';
+        }
+    </script>
+</body>
+</html>
